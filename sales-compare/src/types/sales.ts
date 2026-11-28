@@ -12,10 +12,4 @@ export type SaleRecord = {
   unitPrice: number;
 };
 
-export async function fetchSales(): Promise<SaleRecord[]> {
-  const res = await fetch("/data/sales.json");
-  if (!res.ok) {
-    throw new Error(`Failed to load sales data: ${res.status} ${res.statusText}`);
-  }
-  return (await res.json()) as SaleRecord[];
-}
+
