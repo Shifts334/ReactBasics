@@ -1,21 +1,15 @@
 import type { Company, SaleRecord } from "../types/sales";
 
-/** Guards against null/undefined/NaN sneaking in from the JSON payload. */
-function safeNumber(value: number | null | undefined): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
-}
-
 /** Amount of a single sale: quantity × unit price. */
 export function saleAmount(sale: SaleRecord): number {
-  return safeNumber(sale.quantity) * safeNumber(sale.unitPrice);
+  return sale.quantity * sale.unitPrice;
 }
 
-/** Sum of all sale amounts for one company. Returns 0 when there are no matching sales. */
+/** Sum of all sale amounts for one company. 0 means the company had no sales. */
 export function totalForCompany(
-  sales: readonly SaleRecord[] | null | undefined,
+  sales: readonly SaleRecord[],
   company: Company,
 ): number {
-  if (!sales || sales.length === 0) return 0;
   return sales
     .filter((s) => s.company === company)
     .reduce((sum, s) => sum + saleAmount(s), 0);
@@ -26,20 +20,44 @@ export function monthKey(isoDate: string): string {
   return isoDate.slice(0, 7);
 }
 
-/** Totals grouped by month ("YYYY-MM"), optionally limited to one company. Keys are sorted chronologically. */
+/** Every "YYYY-MM" key from first to last, inclusive: ("2026-01", "2026-03") -> ["2026-01", "2026-02", "2026-03"] */
+function monthRange(first: string, last: string): string[] {
+  const months: string[] = [];
+  let [year, month] = first.split("-").map(Number);
+  const [endYear, endMonth] = last.split("-").map(Number);
+  while (year < endYear || (year === endYear && month <= endMonth)) {
+    months.push(`${year}-${String(month).padStart(2, "0")}`);
+    month++;
+    if (month > 12) {
+      month = 1;
+      year++;
+    }
+  }
+  return months;
+}
+
+/**
+ * Totals grouped by month ("YYYY-MM"), optionally limited to one company.
+ * Covers every month from the company's first to last sale (or the whole dataset
+ * when no company is given); a month with no sales is 0. Keys are in chronological order.
+ */
 export function monthlyTotals(
   sales: readonly SaleRecord[],
   company?: Company,
 ): Record<string, number> {
+  const rows = company ? sales.filter((s) => s.company === company) : sales;
+  if (rows.length === 0) return {};
+
+  const keys = rows.map((s) => monthKey(s.date)).sort();
   const totals: Record<string, number> = {};
-  for (const s of sales) {
-    if (company && s.company !== company) continue;
-    const key = monthKey(s.date);
-    totals[key] = (totals[key] ?? 0) + saleAmount(s);
+  for (const key of monthRange(keys[0], keys[keys.length - 1])) {
+    totals[key] = 0;
   }
-  return Object.fromEntries(
-    Object.entries(totals).sort(([a], [b]) => a.localeCompare(b)),
-  );
+
+  for (const s of rows) {
+    totals[monthKey(s.date)] += saleAmount(s);
+  }
+  return totals;
 }
 
 /**
